@@ -29,10 +29,10 @@ enum{ C_INS=0,C_GAIN=1,C_PAN=2,C_VIB=3,C_NOISE=4,C_CENTS=5 };  /* channel */
 typedef unsigned char u8; typedef signed char i8; typedef unsigned short u16;
 
 typedef struct{ float midi; u8 layer,K; u16 T; u16 att,loop; const float*us,*vs; const i8*u,*v,*c; }Src;
-typedef struct{ int kind,nn,R,NL,T,KS,lo,hi; float dyn[4],ldyn,relr,vdep,vrate,vdel,glide,gain; const u16*tg; const i8*S; const i8*lev; const float*B,*tune; Src s[250]; }Ins;
+typedef struct{ int kind,nn,R,NL,T,KS,lo,hi; float dyn[4],ldyn,relr,vdep,vrate,vdel,glide,gain,rough; const u16*tg; const i8*S; const i8*lev; const float*B,*tune; Src s[250]; }Ins;
 typedef struct{ float t0,dur,midi,dyn; u8 fl,ch; }Note;
 typedef struct{ int on,rel,ch,K,first,Ks,stac; const Ins*I; const Src*s; float age,relage,slur,end,midi,mt,dyn,dynt,pos,dir,speed,lvl,phi,vph,jit,acc,len,gl,gr,d0; int gi;
-  float a[KM],psi[KM],re[KM],im[KM],ng[NB]; int no[NB]; }Voice;
+  float a[KM],psi[KM],ra[KM],rp[KM],rj,ng[NB]; int no[NB]; }Voice;
 
 static u8 arena[LTR_ARENA] __attribute__((aligned(16))); static unsigned used; static Ins I[MAXI]; static int ni_;
 static Note N[MAXN]; static int nn,ni; static Voice V[NV]; static int cur[NCH]; static float ch[NCH][8]; static double T; static float SR,par[4];
@@ -64,7 +64,7 @@ API void ltr_init(float sr){ SR=sr; noise_init(); room_init(); rs=22222; used=0;
 /* reserve space for a model file, copy it there, then call ltr_load with that pointer. returns the instrument number */
 API u8*ltr_alloc(int n){ used=(used+15)&~15u; if(used+n>LTR_ARENA)return 0; u8*p=arena+used; used+=n; return p; }
 API int ltr_load(const u8*p,int len){ (void)len; if(!p||ni_>=MAXI||p[0]!='L'||p[1]!='T'||p[2]!='M'||p[3]!='2')return -1; Ins*q=&I[ni_]; const u8*h=p+4; q->kind=h[0];q->nn=h[1];q->R=h[2];q->NL=h[3];q->KS=h[4];q->lo=h[5];q->hi=h[6];q->T=h[7];
-  const float*f=(const float*)(p+12); for(int i=0;i<4;i++)q->dyn[i]=f[i]; q->ldyn=f[4];q->relr=f[5];q->vdep=f[6];q->vrate=f[7];q->vdel=f[8];q->glide=f[9];q->gain=f[10]; const u8*c=(const u8*)(f+12); int ns=q->hi-q->lo+1;
+  const float*f=(const float*)(p+12); for(int i=0;i<4;i++)q->dyn[i]=f[i]; q->ldyn=f[4];q->relr=f[5];q->vdep=f[6];q->vrate=f[7];q->vdel=f[8];q->glide=f[9];q->gain=f[10];q->rough=f[11]; const u8*c=(const u8*)(f+12); int ns=q->hi-q->lo+1;
   q->B=(const float*)c;c+=ns*4;q->tune=(const float*)c;c+=ns*4;q->tg=(const u16*)c;c+=((q->T*2+3)&~3); q->lev=(const i8*)c;c+=(q->NL*ns+3)&~3; q->S=(const i8*)c;c+=(q->NL*ns*(q->KS+NB)+3)&~3;
   for(int i=0;i<q->nn;i++){ Src*s=&q->s[i]; s->midi=*(const float*)c; s->layer=c[4];s->K=c[5];s->T=c[6];s->att=c[7];s->loop=c[8]; c+=12; s->us=(const float*)c;c+=q->R*4;s->vs=(const float*)c;c+=q->R*4; s->u=(const i8*)c;c+=q->R*(s->K+NB);s->v=(const i8*)c;c+=q->R*s->T;s->c=(const i8*)c;c+=s->T; c=p+(((unsigned)(c-p)+3)&~3u); }
   return ni_++; }
@@ -89,11 +89,12 @@ static void start(const Note*n){
   v->on=1;v->first=1;v->ch=n->ch;v->I=q;v->midi=v->mt=n->midi;v->dyn=v->dynt=n->dyn;v->end=end;v->len=n->dur;v->slur=9;v->stac=n->fl&LTR_STACC;v->acc=n->fl&LTR_ACCENT?2.5f:0;v->jit=.6f*rnd();
   /* gesture: the closest real note, sometimes the runner-up so repeats differ */
   int L=0; float best=9,gd=n->dyn+(q->kind?0:clampf((.45f-n->dur)*1.2f,0,.35f)); for(int i=0;i<q->NL;i++){float d=fabs_(q->dyn[i]-gd); if(d<best){best=d;L=i;}}
-  const Src*s1=0,*s2=0; float d1=1e9f,d2=1e9f; for(int i=0;i<q->nn;i++){ const Src*s=&q->s[i]; float d=fabs_(s->midi-n->midi)+(s->layer!=L)*40; if(d<d1){d2=d1;s2=s1;d1=d;s1=s;} else if(d<d2){d2=d;s2=s;} }
-  v->s=(s2&&d2<d1+2.5f&&d2<4.5f&&rnd()>.2f)?s2:s1;
-  /* slow recorded attacks are played faster when the note is short */
-  float at=q->tg[v->s->att]*256.f/44100,want=clampf(n->dur*.28f,.035f,.02f+.10f*(1.3f-n->dyn)); v->speed=q->kind?1:clampf(at/want,1,12); v->dir=1; v->vph=rnd()*PI;
-  float pan=clampf(ch[n->ch][C_PAN]+(q->kind&&q->hi>80?(n->midi-60)*.008f:0),-1,1)*.7f; v->gl=sqrt_((1-pan)*.5f)*1.4142f; v->gr=sqrt_((1+pan)*.5f)*1.4142f;
+  const Src*s1=0,*s2=0; float d1=1e9f,d2=1e9f; float want=clampf(n->dur*.28f,.035f,.02f+.10f*(1.3f-n->dyn)),lc=q->kind?40:n->dur<.7f?1.5f:n->dur<1.4f?6:40;   /* short notes may borrow a quicker stroke from another dynamic */
+  for(int i=0;i<q->nn;i++){ const Src*s=&q->s[i]; float d=fabs_(s->midi-n->midi)+(s->layer!=L)*lc; if(q->kind==0){ float a=q->tg[s->att]*256.f/44100; if(a>want*1.3f)d+=2.5f*log2_(a/(want*1.3f)); } if(d<d1){d2=d1;s2=s1;d1=d;s1=s;} else if(d<d2){d2=d;s2=s;} }
+  v->s=(s2&&d2<d1+1.6f&&d2<4.5f&&rnd()>.2f)?s2:s1;
+  /* and if none is quick enough, play its attack faster */
+  float at=q->tg[v->s->att]*256.f/44100; v->speed=q->kind?1:clampf(at/want,1,12); v->dir=1; v->vph=rnd()*PI;
+  float pan=clampf(ch[n->ch][C_PAN]+(q->kind&&q->hi>95?(n->midi-60)*.008f:0),-1,1)*.7f; v->gl=sqrt_((1-pan)*.5f)*1.4142f; v->gr=sqrt_((1+pan)*.5f)*1.4142f;
   for(int k=0;k<KM;k++)v->psi[k]=.8f*rnd();
   for(int i=0;i<NB;i++)v->no[i]=(int)((rnd()*.5f+.5f)*(nl[i]-1)); }
 
@@ -121,8 +122,12 @@ static void voice(Voice*v,float*oL,float*oR){
   for(int k=0;k<K;k++){ float kk=k+1,m=kk*sqrt_(1+Bi*kk*kk); if(m*f>top)break; mult[k]=m; Kn=k+1; int ks=k<s->K?k:s->K-1; float D=0; for(int r=0;r<R;r++)D+=vt[r]*s->u[r*(s->K+NB)+ks];
     float S=(lay(q,S0+k,st,l,lw)*(1-sw)+lay(q,S1+k,st,l,lw)*sw)*.45f-50; float y=S+D+cut+tilt*k; am[k]=y>-92?db(y)*G:0; tot+=am[k]*am[k]; }
   v->lvl=3.0103f*log2_(tot+1e-20f); if((v->rel&&tot<1e-9f*G*G+1e-14f&&v->relage>.02f)||(q->kind&&!v->first&&v->age>.5f&&tot<1e-13f)){ float z=0; for(int k=0;k<v->Ks;k++)z+=v->a[k]; if(z<1e-4f){v->on=0;return;} }
+  /* bow roughness: stick-slip timing jitter (phase error grows as k, partly shared by all partials) and matching amplitude grain */
+  float dj[KM]; if(q->rough>0){ float c1=ex(-dt/.014f),s1=sqrt_(1-c1*c1),j=v->rj*c1+(rnd()+rnd()+rnd())*s1,dJ=j-v->rj; v->rj=j;
+    for(int k=0;k<Kn;k++){ float sg=q->rough*(k+1); if(sg>.6f)sg=.6f; float o=v->rp[k]*c1+(rnd()+rnd()+rnd())*s1; dj[k]=sg*(.6f*dJ+.8f*(o-v->rp[k])); v->rp[k]=o; v->ra[k]=v->ra[k]*c1+(rnd()+rnd()+rnd())*s1; float g=1+.55f*sg*v->ra[k]; am[k]*=g<.1f?.1f:g; } }
+  else for(int k=0;k<Kn;k++)dj[k]=0;
   float phi1=v->phi+2*PI*f/SR*n; int Kv=Kn>v->Ks?Kn:v->Ks; float re[KM]__attribute__((aligned(16))),im[KM]__attribute__((aligned(16))),cr[KM]__attribute__((aligned(16))),ci[KM]__attribute__((aligned(16))),a[KM]__attribute__((aligned(16))),da[KM]__attribute__((aligned(16)));
-  int j=0; for(int k=0;k<Kv;k++){ float a1=k<Kn?am[k]:0,a0=v->a[k]; v->a[k]=a1; float m=k<Kn?mult[k]:k+1,dp=m*2*PI*f/SR; if(a1<2e-6f&&a0<2e-6f){ v->psi[k]+=dp*n; if(v->psi[k]>1e3f||v->psi[k]>PI)v->psi[k]-=2*PI*(int)(v->psi[k]/(2*PI)); continue; }
+  int j=0; for(int k=0;k<Kv;k++){ float a1=k<Kn?am[k]:0,a0=v->a[k]; v->a[k]=a1; float m=k<Kn?mult[k]:k+1,dp=m*2*PI*f/SR+(k<Kn?dj[k]/n:0); if(a1<2e-6f&&a0<2e-6f){ v->psi[k]+=dp*n; if(v->psi[k]>1e3f||v->psi[k]>PI)v->psi[k]-=2*PI*(int)(v->psi[k]/(2*PI)); continue; }
     re[j]=cos_(v->psi[k]);im[j]=sin_(v->psi[k]);cr[j]=cos_(dp);ci[j]=sin_(dp);a[j]=a0;da[j]=(a1-a0)/n;j++; v->psi[k]+=dp*n; v->psi[k]-=2*PI*(int)(v->psi[k]/(2*PI)); }
   while(j&3){re[j]=im[j]=a[j]=da[j]=0;cr[j]=1;ci[j]=0;j++;} v->Ks=Kn; float m[LTR_BLOCK];
   for(int i=0;i<n;i++){ float o=0; for(int k=0;k<j;k++){ o+=im[k]*a[k]; a[k]+=da[k]; float t=re[k]*cr[k]-im[k]*ci[k]; im[k]=re[k]*ci[k]+im[k]*cr[k]; re[k]=t; } m[i]=o; }
