@@ -7,7 +7,7 @@ def used(ins):
     for f in [f for g in INS[ins][0] for f in files(g)]:
         k=nameinfo(ins,f)
         if not k: continue
-        k=k+((f.split('/')[-2],) if ins=='recorder' else ())
+        k=k+((f.split('/')[-2],) if ins in('recorder','banjo') else ())
         if k not in seen: seen.add(k); keep.append(f)
     return keep
 def size(f):
@@ -16,7 +16,7 @@ if __name__=='__main__':
     T=[0,0,0,0]; out={}; allf=set()
     with Pool(2) as P:
         for ins in CFG:
-            fs=used(ins)+(used('violin') if ins=='viola' else []); r=P.map(size,fs); w,f,d=[sum(x[i] for x in r) for i in range(3)]; m=os.path.getsize(f'models/{ins}.ltm'); out[ins]=dict(files=len(fs),wav=w,flac=f,sec=d,model=m)
+            fs=used(ins); r=P.map(size,fs); w,f,d=[sum(x[i] for x in r) for i in range(3)]; m=os.path.getsize(f'models/{ins}.ltm'); out[ins]=dict(files=len(fs),wav=w,flac=f,sec=d,model=m)
             print(f"{ins:11} {len(fs):4} files {d/60:5.1f} min {w/1e6:6.1f} MB wav {f/1e6:6.1f} MB flac -> {m/1e3:5.0f} KB  {w/m:5.0f}x  {f/m:5.0f}x  {set(x[3] for x in r)}",flush=True)
             for a,b in zip(fs,r):
                 if a not in allf: allf.add(a); T[0]+=b[0];T[1]+=b[1];T[2]+=b[2]

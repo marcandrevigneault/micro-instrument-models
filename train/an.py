@@ -12,9 +12,9 @@ def resid(x,phi,mult,z,hop=HOP):
 R='data/'; V=R+'vsco/'; N={'C':0,'D':2,'E':4,'F':5,'G':7,'A':9,'B':11}
 def files(pat): return sorted(glob.glob(R+pat))
 INS={ # name: (glob list, kind, {layer token: dyn}, regex)
-'violin':(['vsco/Strings/Solo Violin/Arco Vib/*.wav'],0,{'p':.3,'f':.85},r'_([A-G]#?)(\d)_(p|f)\b'),
-'viola':(['vsco/Strings/Viola Section/susvib/*.wav'],0,{'v1':.3,'v2':.85},r'_([A-G]#?)(\d)_(v\d)'),
-'cello':(['karoryfer-bigcat.cello/Samples/sus/*.wav'],0,{'p':.2,'mf':.55,'f':.9},r'^([A-Ga-g][#b]?)(\d)_(p|mf|f)_'),
+'violin':(['tinysol/ts/TinySOL/Strings/Vn/ordinario/*.wav'],0,{'pp':.15,'mf':.5,'ff':.9},r'-ord-([A-G]#?)(\d)-(pp|mf|ff)'),
+'viola':(['tinysol/ts/TinySOL/Strings/Va/ordinario/*.wav'],0,{'pp':.15,'mf':.5,'ff':.9},r'-ord-([A-G]#?)(\d)-(pp|mf|ff)'),
+'cello':(['tinysol/ts/TinySOL/Strings/Vc/ordinario/*.wav'],0,{'pp':.15,'mf':.5,'ff':.9},r'-ord-([A-G]#?)(\d)-(pp|mf|ff)'),
 'contrabass':(['vsco/Strings/Solo Contrabass/SusVib/*.wav'],0,{'v1':.3,'v3':.85},r'_([A-G]#?)(\d)_(v\d)'),
 'bass':(['karoryfer.growlybass/sustain/*_rr1.wav'],1,{'p':.25,'f':.6,'ff':.92},r'^([A-Ga-g][#b]?)(\d)_(p|f|ff)_'),
 'piano':(['vcsl/Chordophones/Zithers/Grand Piano, Steinway B/Sus/*.wav'],1,{'vl2':.25,'vl3':.6,'vl4':.92},r'_([A-G]#?)(\d)_(vl\d)'),
@@ -22,10 +22,13 @@ INS={ # name: (glob list, kind, {layer token: dyn}, regex)
 'trumpet':(['vsco/Brass/Trumpet/sus/*.wav'],0,{'v1':.3,'v3':.85},r'_([A-G]#?)(\d)_(v\d)'),
 'clarinet':(['vsco/Woodwinds/Clarinet/susLong/*.wav'],0,{'v1':.2,'v2':.55,'v3':.9},r'_([A-G]#?)(\d)_(v\d)'),
 'flute':(['vsco/Woodwinds/Flute/susvib/*.wav','vsco/Woodwinds/Flute/susNV/*.wav'],0,{'v1':.3,'v2':.85,'v3':.85},r'_([A-G]#?)(\d)_(v\d)'),
+'banjo':(['kay/samples/string*/*.wav'],1,{'soft':.35,'hard':.85},r'^(soft|hard)_(\d+)'),
+'ukulele':(['ukulele1/samples/[A-G]*.flac'],1,{'':.7},r'^([A-G]#?)(\d)()\.flac'),
 'recorder':(['vcsl/Aerophones/Edge-blown Aerophones/Baroque Alto Recorder/Sustain/*.wav','vcsl/Aerophones/Edge-blown Aerophones/Baroque Soprano Recorder/Sustain/*.wav'],0,{'':.7},r'_([A-G]#?)(\d)()_rr1'),
 }
 def nameinfo(ins,f):
     m=re.search(INS[ins][3],os.path.basename(f)); 
+    if ins=='banjo': return (int(m[2])+24,INS[ins][2][m[1]]) if m else None      # files are numbered by MIDI note, two octaves low
     if not m or m[3] not in INS[ins][2]: return None
     s=m[1].upper().replace('B','b') if len(m[1])>1 and m[1][1]=='b' else m[1].upper(); n=N[m[1][0].upper()]+(1 if '#' in m[1] else -1 if m[1][1:]=='b' else 0)
     return 12*(int(m[2])+1)+n, INS[ins][2][m[3]]
@@ -80,13 +83,13 @@ def analyse(a):
             mult.append((got[k] if k in got and abs(got[k]/g-1)<.004 else g)/fe)
         phi=2*np.pi*fe*np.arange(n)/SR; K=len(mult)
     H=int(max(1.6*SR/f0,300)); z=demod(x,phi,mult,H,nf); r=resid(x,phi,mult,z); nz=bands(r,nf); bg=np.percentile(nz[:,-40:],30,axis=1) if kind==0 else nz[:,-20:].mean(1)*.5
-    return dict(ins=ins,name=os.path.basename(f),midi=midi,dyn=dyn,f=ff,A=np.abs(z).T.astype(F),nz=nz.T,bg=bg,B=Bi,x=x,H=H,nominal=f0,rr=10*np.log10((r**2).mean()/(x**2).mean()))
+    return dict(ins=ins,name=(f.split('/')[-2]+'/' if ins=='banjo' else '')+os.path.basename(f),midi=midi,dyn=dyn,f=ff,A=np.abs(z).T.astype(F),nz=nz.T,bg=bg,B=Bi,x=x,H=H,nominal=f0,rr=10*np.log10((r**2).mean()/(x**2).mean()))
 if __name__=='__main__':
     from multiprocessing import Pool
     for ins in (sys.argv[1:] or INS):
         fs=[f for g in INS[ins][0] for f in files(g)]; fs=[f for f in fs if nameinfo(ins,f)]; seen=set(); keep=[]
         for f in fs:
-            k=nameinfo(ins,f); k=k+((f.split('/')[-2],) if ins=='recorder' else ())
+            k=nameinfo(ins,f); k=k+((f.split('/')[-2],) if ins=='recorder' else (f.split('/')[-2],) if ins=='banjo' else ())
             if k not in seen: seen.add(k); keep.append(f)
         off=[octave(read(f),nameinfo(ins,f)[0]) for f in keep[::max(1,len(keep)//16)]]; vals,c=np.unique(off,return_counts=True); o=int(vals[np.argmax(c)])
         if ins=='recorder': print(ins,off)

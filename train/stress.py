@@ -1,6 +1,6 @@
 from export import *
 import time
-for ins in CFG:
+for ins in (sys.argv[1:] or CFG):
     lo,hi=CFG[ins][:2]; r=[]
     # chromatic run over (and past) the whole range at three dynamics
     ns=[(i*.12,.12,p,[.15,.5,.95][p%3]) for i,p in enumerate(range(lo-4,hi+5))]; t=time.time(); y=render(ins,ns); dt=time.time()-t

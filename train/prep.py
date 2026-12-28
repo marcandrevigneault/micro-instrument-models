@@ -22,6 +22,9 @@ def prep(d,kind):
         m=10*np.log10((10**(sus/10)).mean(0)); m[-NB:]=np.median(sus[:,-NB:],0); return dict(midi=69+12*np.log2(fm/440),key=d['midi'],dyn=d['dyn'],m=m,D=M-m,c=c,s=s,B=0,K=A.shape[1],T=T,name=d['name'])
     pk=int(np.argmax(ed[:int(.4*FR)+20])); on=max(0,int(np.argmax(ed>ed[pk]-30)))+max(0,int(d['H']/HOP)); on=min(on,pk+2); 
     st=gaussian_filter1d(ed,4); dr=st[:-34]-st[34:]; q=np.where(dr[on+100:]>16)[0]; end=on+100+q[0]-4 if len(q) else n-24
+    if d['ins'] in('banjo','ukulele'):      # short plucked takes: stop where the player damped the string (decay suddenly much faster than before)
+        s2=gaussian_filter1d(ed,2); sl_=s2[:-12]-s2[12:]; j0=on+18; q=[j for j in range(j0,len(sl_)) if sl_[j]>9 and sl_[j]>2.2*max(np.median(sl_[on+6:max(j-10,on+16)]),.8)]; end=q[0]-2 if len(q) else n-30
+        if (end-on)/FR<.3: raise ValueError('damped after %.2f s'%((end-on)/FR))
     s=10*np.log10((10**(ed[on:on+52]/10)).mean()); L=db(A[on:end])-s; NZ=10*np.log10(np.maximum(gaussian_filter1d(nz[max(0,on-8):end],1.,axis=0),1e-14))-s; NZ=NZ[min(8,on):] if 1 else NZ; H=max(1,d['H']//HOP)
     NZ=np.where((np.arange(len(NZ))<24)[:,None],NZ,gaussian_filter1d(NZ,12,axis=0)); X=np.concatenate([L,np.maximum(NZ,-95)],1); G=grid(X,TG1); t=TG1[:len(G)]/FR; K=A.shape[1]; fl=db(np.median(A[-60:] if not len(q) else A[max(on,end-40):end],0))-s; FM=np.zeros((len(TG1),K+NB)); tt=TG1/FR
     for k in range(K+NB):
@@ -32,7 +35,7 @@ def prep(d,kind):
     FM=np.maximum(FM,-110); m=FM[(tt>.03)&(tt<.35)].mean(0); c=1200*np.log2(np.median(d['f'])/d['nominal'])
     return dict(midi=float(d['midi']),key=d['midi'],dyn=d['dyn'],m=m,D=FM-m,c=np.zeros(len(TG1)),s=s,B=d['B'],K=K,T=len(TG1),name=d['name'],tune=c,end=(end-on)/FR)
 def load(ins):
-    D=pickle.load(open(f'{ins}.pkl','rb')); kind=int(ins in('piano','bass')); out=[]
+    D=pickle.load(open(f'{ins}.pkl','rb')); kind=int(ins in('piano','bass','banjo','ukulele')); out=[]
     for d in D:
         try: q=prep(d,kind)
         except Exception as e: print('skip',ins,d['name'],e); continue

@@ -1,6 +1,7 @@
 import pickle,numpy as np
-P={}
-for ins in('piano','bass'):
+import sys,os
+P=pickle.load(open('prior.pkl','rb')) if os.path.exists('prior.pkl') else {}
+for ins in sys.argv[1:]:
     D=pickle.load(open(ins+'.pkl','rb')); x=np.array([d['midi']/50 for d in D]); b=np.array([d['B'] for d in D]); c=np.array([abs(1200*np.log2(np.median(d['f'])/d['nominal'])) for d in D]); ok=(b>3e-5)&(b<1.9e-2)&(c<25); x,y=x[ok],np.log(b[ok]); best=None; rng=np.random.default_rng(0); deg=2 if ins=='piano' else 1
     for _ in range(4000):
         i=rng.choice(len(x),deg+1,replace=False)

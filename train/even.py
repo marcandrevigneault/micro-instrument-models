@@ -1,7 +1,7 @@
 from export import *
 subprocess.run('gcc -O3 -march=native -ffast-math -Wno-misleading-indentation -o cli eng/cli.c -lm',shell=True,check=True)
 R=[0,2,4,5,7,9,11,12,7,4,0,-1,2,5,9,7,5,2,-1,0,4,7,12,16,14,12,11,9,7,5,4,2]
-for ins in CFG:
+for ins in (sys.argv[1:] or CFG):
     lo,hi=CFG[ins][:2]; o=[]
     for root in np.linspace(lo+4,hi-17,4).astype(int):
         for d in(.35,.8):
